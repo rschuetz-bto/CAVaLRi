@@ -21,7 +21,7 @@ pheno_score: IC
 # inconsistent with the known disease mechanism for that gene.
 # Example: data/disease_mechanism.tsv
 # Leave commented out to use the previous behaviour (no mechanism filter).
-# disease_mechanism: data/disease_mechanism.tsv
+disease_mechanism: data/disease_mechanism.tsv
 
 run_mutpredindel: False
 dbNSFP_score: MetaRNN_score
