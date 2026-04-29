@@ -4,20 +4,34 @@ import pandas as pd
 import json
 import math
 from scipy.stats import poisson
+from .disease_mechanism import filter_variants_by_mechanism
 
 
 def calculate_genoLR(genotype):
     """
     input:
-        genotype -- CAVaLRi Genotype type object 
+        genotype -- CAVaLRi Genotype type object
     output:
-        dictionary keyed by NCBI gene ID with a float value corresponding to the 
+        dictionary keyed by NCBI gene ID with a float value corresponding to the
         log_10 scaled genotype likelihood ratio
+
+    Disease-mechanism filtering
+    ---------------------------
+    If the parent Cohort has a `mechanism` attribute (loaded from the
+    optional disease_mechanism config key), variants whose consequence
+    type is inconsistent with the known mechanism for that gene are
+    suppressed before scoring.  For example, a gene whose associated
+    disease is caused exclusively by loss-of-function alleles (frameshift,
+    stop-gain, canonical splice) will not score a pathogenic-looking
+    missense SNV — preventing false-positive prioritisation.
     """
 
     # Read in the configuration settings of the Cohort object
     config = genotype.case.cohort.config
     root_path = genotype.case.cohort.root_path
+
+    # Mechanism map (may be None if not configured)
+    mechanism_map = getattr(genotype.case.cohort, 'mechanism', None)
 
     # Intialize result dict
     res = {}
@@ -34,6 +48,14 @@ def calculate_genoLR(genotype):
         
         # Get alt allele count
         g_df = pathogenic_df[pathogenic_df['GENE_ID'] == g]
+
+        # ── Disease-mechanism filter ───────────────────────────────────────
+        # Suppress variants whose consequence type is inconsistent with the
+        # known mechanism for this gene.  ClinVar pathogenic variants are
+        # exempted inside filter_variants_by_mechanism (trusted evidence).
+        if mechanism_map:
+            g_df = filter_variants_by_mechanism(g_df, g, mechanism_map)
+        # ──────────────────────────────────────────────────────────────────
         
         def get_gt(row):
             gt = json.loads(row['proband'])['GT']

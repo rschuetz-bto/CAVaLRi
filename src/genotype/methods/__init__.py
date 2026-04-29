@@ -9,3 +9,9 @@ from .calculate_genoLR import *
 from .spliceai_annotation import *
 from .mutpredindel_annotation import *
 from .snv_annotation import *
+from .disease_mechanism import (
+    load_mechanism_df,
+    build_gene_mechanism_map,
+    filter_variants_by_mechanism,
+    MECHANISM_ALLOWED,
+)

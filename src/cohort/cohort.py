@@ -77,6 +77,25 @@ class Cohort:
         moi_group_df['moi'] = moi_group_df.apply(join_inherit, axis = 1)
         self.moi = moi_group_df
 
+        # ── Disease mechanism map (optional) ──────────────────────────────
+        # When the config supplies a 'disease_mechanism' file path, load
+        # the gene → mechanism lookup that calculate_genoLR will use to
+        # filter variants by biologically plausible consequence type.
+        self.mechanism = None
+        mech_path = self.config.get('disease_mechanism')
+        if mech_path:
+            if not mech_path.startswith('/'):
+                mech_path = os.path.join(self.root_path, mech_path)
+            if os.path.exists(mech_path):
+                import sys as _sys
+                _sys.path.insert(0, os.path.join(self.root_path, 'src', 'genotype', 'methods'))
+                from disease_mechanism import load_mechanism_df, build_gene_mechanism_map
+                mech_df = load_mechanism_df(mech_path)
+                self.mechanism = build_gene_mechanism_map(mech_df)
+            else:
+                import warnings
+                warnings.warn(f"disease_mechanism path not found: {mech_path}. Skipping.")
+        # ─────────────────────────────────────────────────────────────────
 
         # Create HPO and HPO annotation objects
         self.hpo = ontology(self.config['hpo'])

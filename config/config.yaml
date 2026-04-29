@@ -16,6 +16,13 @@ pheno_score_source: data/HPO_with_gene_IC.csv
 pheno_score: IC
 
 ## CAVaLRi SETTINGS ##
+# Optional: path to a TSV mapping gene_id → mechanism (LOF/GOF/MISSENSE/NULL/SPLICE/INFRAME/ANY).
+# When provided, calculate_genoLR will suppress variants whose consequence type is
+# inconsistent with the known disease mechanism for that gene.
+# Example: data/disease_mechanism.tsv
+# Leave commented out to use the previous behaviour (no mechanism filter).
+# disease_mechanism: data/disease_mechanism.tsv
+
 run_mutpredindel: False
 dbNSFP_score: MetaRNN_score
 genome_build: hg38 

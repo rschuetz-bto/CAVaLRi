@@ -143,3 +143,73 @@ def filter_variants(genotype):
     worker(f"{os.path.join(conda_bin, 'bgzip')} {filtered_vcf_path}")
     worker(f"{os.path.join(conda_bin, 'tabix')} {filtered_vcf_path}.gz")
     return f"{filtered_vcf_path}.gz"
+
+
+async def filter_variants_async(genotype):
+    """
+    Async wrapper for filter_variants.
+
+    The VCF filtering itself is Python I/O (PyVCF iteration), not a
+    subprocess, so we run it in a thread pool to avoid blocking the
+    event loop while still allowing other coroutines to make progress.
+    The bgzip / tabix compression calls at the end ARE subprocesses;
+    we convert those final two to async as well.
+    """
+    import asyncio
+    from .async_utils import run_cmd
+
+    config    = genotype.case.cohort.config
+    conda_bin = genotype.case.cohort.conda_bin
+
+    filtered_vcf_path = os.path.join(
+        genotype.case.cohort.temp_dir, f"{genotype.case.case_id}.filtered.vcf"
+    )
+
+    # Run the pure-Python VCF filtering in a thread
+    await asyncio.to_thread(_filter_vcf_records, genotype, filtered_vcf_path, config)
+
+    # Compress and index asynchronously
+    await run_cmd(f"{os.path.join(conda_bin, 'bgzip')} {filtered_vcf_path}")
+    await run_cmd(f"{os.path.join(conda_bin, 'tabix')} {filtered_vcf_path}.gz")
+    return f"{filtered_vcf_path}.gz"
+
+
+def _filter_vcf_records(genotype, filtered_vcf_path, config):
+    """Write filtered VCF records (blocking — runs inside a thread)."""
+    import vcf as _vcf
+    import pandas as _pd
+
+    input_vcf_path = os.path.join(genotype.case.cohort.root_path, genotype.genotype_path)
+    vcf_reader = _vcf.Reader(filename=input_vcf_path, compressed=True, encoding='ISO-8859-1')
+    vcf_writer = _vcf.Writer(open(filtered_vcf_path, 'w'), vcf_reader)
+
+    if 'common_variants' in config and os.path.exists(config.get('common_variants', '')):
+        common_var_df = _pd.read_csv(config['common_variants'])
+        def _get_var_id(row):
+            return f"chr{row['CHROM']}_{row['POS']}_{row['REF']}_{row['ALT']}"
+        common_var_df['var_id'] = common_var_df.apply(_get_var_id, axis=1)
+        common_var_ids = set(common_var_df['var_id'].tolist())
+    else:
+        common_var_ids = set()
+
+    proband_pos = get_proband_pos(vcf_reader.samples, genotype.case.proband)
+
+    for record in vcf_reader:
+        if (
+            proband_alt_filter(record, proband_pos)
+            and qual_filter(record, config['quality_minimum'])
+            and depth_filter(record, config['depth_minimum'], proband_pos)
+            and multiallelic_filter(record, proband_pos)
+            and not common_var_filter(record, common_var_ids)
+            and (
+                (
+                    exonic_filter(record)
+                    and popmax_filter(record, config['gnomAD_popmax'])
+                    and synonymous_filter(record)
+                )
+                or clinvar_filter(record)
+            )
+        ):
+            vcf_writer.write_record(record)
+
+    vcf_writer.close()

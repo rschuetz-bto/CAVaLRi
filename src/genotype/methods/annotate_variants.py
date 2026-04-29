@@ -19,22 +19,14 @@ def worker(cmd):
     return output.decode('utf-8')
 
 
-def annotate_variants(genotype):
-
+def _annovar_command(genotype):
+    """Return the ANNOVAR annotation shell command string."""
     config = genotype.case.cohort.config
-
-    # Get genotype path
-    genotype_basename = os.path.basename(genotype.genotype_path)
     conda_bin = genotype.case.cohort.conda_bin
-    root_path = genotype.case.cohort.root_path
-
-    # Determine output path
     output = os.path.join(genotype.case.cohort.temp_dir, f"{genotype.case.case_id}.annotated")
     temp_out = os.path.abspath(f'{output}.hg38_multianno.vcf')
     unzipped_out = os.path.abspath(f'{output}.vcf')
-
-    # Run annovar
-    command = f"""
+    cmd = f"""
             {os.path.join(conda_bin, 'perl')} \
             {os.path.join(config['annovar_scripts'],'table_annovar.pl')} \
             -vcfinput {genotype.genotype_path} \
@@ -48,8 +40,21 @@ def annotate_variants(genotype):
             && bgzip {unzipped_out} \
             && tabix {unzipped_out}.gz
     """
+    output_path = f"{output}.vcf.gz"
+    return cmd, output_path
 
-    p = worker(command)
 
-    return f"{output}.vcf.gz"
+def annotate_variants(genotype):
+    """Synchronous ANNOVAR annotation."""
+    cmd, output_path = _annovar_command(genotype)
+    worker(cmd)
+    return output_path
+
+
+async def annotate_variants_async(genotype):
+    """Asynchronous ANNOVAR annotation — does not block the event loop."""
+    from .async_utils import run_cmd
+    cmd, output_path = _annovar_command(genotype)
+    await run_cmd(cmd)
+    return output_path
     
